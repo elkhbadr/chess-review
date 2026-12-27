@@ -64,3 +64,8 @@ td:first-child, td:last-child { width:22%; font-weight:700; }
 #site { flex:0 0 130px; }
 .san { white-space:nowrap; }
 body { overflow-x:hidden; }
+.elo { font-weight:700; font-size:13px; }
+.lines { margin-top:10px; } .lines small { color:var(--muted); }
+.engine-line { display:flex; gap:10px; width:100%; margin-top:4px; padding:5px 8px; text-align:left; }
+.engine-line b { flex:none; min-width:48px; }
+.engine-line span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); }

@@ -13,6 +13,10 @@ Local run: `python3 -m http.server 8000`, then open http://localhost:8000.
 - Variations: play a move on the board and the engine analyzes it live
 - Shortcuts: left/right (moves), up/down (start/end), f (flip)
 
+## Engine
+Lite (2 MB) or Full (99 MB, stronger), both single-threaded. Top 3 moves are shown.
+The estimated Elo is a rough heuristic (centipawn loss, blended with the player's rating).
+
 ## Code
 - `js/review.js`: classification thresholds and accuracy
 - `js/clock.js`: clock parsing

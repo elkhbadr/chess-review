@@ -1,12 +1,17 @@
 // One Stockfish worker (UCI). Searches run one at a time.
+export const ENGINES = {
+  lite: { file: 'engine/stockfish-19-lite-single.js', workers: 4 },
+  full: { file: 'engine/stockfish-19-single.js', workers: 2 }, // ~99 MB: fewer copies in memory
+};
+
 export class Engine {
-  constructor() {
-    this.worker = new Worker('engine/stockfish-19-lite-single.js');
+  constructor(kind = 'lite') {
+    this.worker = new Worker(ENGINES[kind].file);
     this.listener = null;
     this.worker.onmessage = (e) => this.listener?.(String(e.data));
     this.queue = Promise.resolve();
     this.ready = this.#until('uciok', 'uci').then(() => {
-      this.send('setoption name MultiPV value 2');
+      this.send('setoption name MultiPV value 3');
       this.send('setoption name Hash value 32');
       return this.#until('readyok', 'isready');
     });

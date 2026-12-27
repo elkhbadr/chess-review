@@ -75,7 +75,7 @@ export function isSacrifice(move) {
  * evals  : one entry per position (moves.length + 1): { score (White), lines }
  * book   : EPD -> opening name
  */
-export function review(moves, evals, book) {
+export function review(moves, evals, book, ratings = {}) {
   let inBook = true;
   let opening = '';
   const out = [];
@@ -130,5 +130,18 @@ export function review(moves, evals, book) {
     const harmonic = a.length / a.reduce((s, x) => s + 1 / Math.max(x, 1), 0);
     return (mean + harmonic) / 2;
   };
-  return { moves: out, accuracy: { w: accuracyOf('w'), b: accuracyOf('b') }, opening };
+  // Rough performance rating from the average centipawn loss (book moves excluded).
+  // Blended with the player's real rating when known. Not Chess.com's formula.
+  const cpOf = (s) => (s.mate !== undefined ? (s.mate > 0 ? 1000 : -1000) : Math.max(-1000, Math.min(1000, s.cp)));
+  const eloOf = (color) => {
+    const sign = color === 'w' ? 1 : -1;
+    const losses = out.flatMap((m, i) => (m.color !== color || m.cls === 'book') ? []
+      : [m.loss === 0 ? 0 : Math.max(0, sign * (cpOf(evals[i].score) - cpOf(evals[i + 1].score)))]);
+    if (losses.length < 8) return null; // too short to say anything
+    let elo = 3100 * Math.exp(-0.01 * losses.reduce((s, x) => s + x, 0) / losses.length);
+    if (ratings[color]) elo = (elo + ratings[color]) / 2;
+    return Math.round(Math.max(100, elo) / 50) * 50;
+  };
+
+  return { elo: { w: eloOf('w'), b: eloOf('b') }, moves: out, accuracy: { w: accuracyOf('w'), b: accuracyOf('b') }, opening };
 }

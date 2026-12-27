@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Game Review — unlimited chess analysis</title>
+  <title>Game Review</title>
   <link rel="stylesheet" href="vendor/chessground/chessground.base.css">
   <link rel="stylesheet" href="vendor/chessground/chessground.brown.css">
   <link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><span class="logo">♞</span><h1>Game Review</h1><span class="tagline">Unlimited analysis · Stockfish runs in your browser</span></header>
+  <header><span class="logo">♞</span><h1>Game Review</h1></header>
   <main>
     <section class="board-col">
       <div class="player" id="top"></div>
@@ -54,8 +54,13 @@
             <input type="file" id="file" accept=".pgn" aria-label="PGN file">
           </div>
           <div class="row">
+            <select id="engine" aria-label="Engine">
+              <option value="lite">Stockfish 19 Lite (2 MB)</option><option value="full">Stockfish 19 Full (99 MB, stronger)</option>
+            </select>
+          </div>
+          <div class="row">
             <select id="depth" aria-label="Analysis depth">
-              <option value="12">Fast (depth 12)</option><option value="16" selected>Normal (depth 16)</option><option value="20">Deep (depth 20)</option>
+              <option value="12">Fast (depth 12)</option><option value="16" selected>Normal (depth 16)</option><option value="20">Deep (depth 20)</option><option value="24">Max (depth 24, very slow)</option>
             </select>
             <button id="analyse" class="primary">Analyze</button>
           </div>

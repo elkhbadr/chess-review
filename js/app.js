@@ -1,6 +1,6 @@
 import { Chessground } from '../vendor/chessground/chessground.js';
 import { Chess } from '../vendor/chess.js';
-import { Engine } from './engine.js';
+import { Engine, ENGINES } from './engine.js';
 import { CLASSES, review, whiteScore, winPct, formatScore, terminalScore } from './review.js';
 import { chesscom, lichess, MODES } from './sources.js';
 import { moveTimes, parseTimeControl, formatClock, formatSpent } from './clock.js';
@@ -21,7 +21,8 @@ const ground = Chessground($('board'), {
   movable: { free: false, color: 'both', events: { after: onBoardMove } },
   animation: { duration: 180 },
 });
-let explorer = new Engine();
+$('engine').value = localStorage.getItem('engine') === '"full"' ? 'full' : 'lite';
+let explorer = new Engine($('engine').value);
 let pool = [];
 
 const currentFen = () => state.variation.at(-1)?.after ?? (state.ply ? state.moves[state.ply - 1].after : state.start);
@@ -138,32 +139,35 @@ function renderDetail() {
     }
   }
   if (!state.moves.length && !state.variation.length) box.append(el('div', 'Pick a game, or play moves on the board.'));
-  const info = el('div', '', { className: 'line' });
+  const info = el('div', '', { className: 'lines' });
   box.append(info);
+  const verdictArrows = [...ground.state.drawable.autoShapes];
+  const turn = fen.split(' ')[1];
 
-  const show = (score, pv) => {
-    setEval(score);
-    info.textContent = `${formatScore(score)}  ${pv ? sanLine(fen, pv) : ''}`;
+  // Evaluation bar, up to 3 engine lines and their arrows.
+  const show = (lines, depth) => {
+    setEval(whiteScore(lines[0], turn));
+    info.replaceChildren(el('small', depth ? `Top moves · depth ${depth}` : 'Top moves'));
+    lines.forEach((l) => {
+      const row = el('button', undefined, { className: 'engine-line', title: 'Play this move', onclick: () => {
+        onBoardMove(l.pv[0].slice(0, 2), l.pv[0].slice(2, 4), l.pv[0][4]);
+      } });
+      row.append(el('b', formatScore(whiteScore(l, turn))), el('span', sanLine(fen, l.pv)));
+      info.append(row);
+    });
+    const brushes = ['green', 'paleGreen', 'paleGrey'];
+    ground.setAutoShapes([...verdictArrows, ...lines.flatMap((l, i) => arrow(l.pv[0], brushes[i]))]);
   };
-  if (state.variation.length) {
-    const back = el('button', '↩ Back to game', { onclick: () => go(state.ply) });
-    box.prepend(el('div', `Variation: ${state.variation.map((m) => m.san).join(' ')}`), back);
-  }
+
   explorer.stop();
   const token = (renderDetail.token = (renderDetail.token ?? 0) + 1);
   const over = terminalScore(fen);
-  if (over) return show(over);
-  if (stored) {
-    show(stored.score, stored.lines[0]?.pv);
-    if (stored.lines[0]) ground.setAutoShapes([...ground.state.drawable.autoShapes, ...arrow(stored.lines[0].pv[0])]);
-    return;
-  }
+  if (over) { setEval(over); info.textContent = formatScore(over); return; }
+  if (stored?.lines?.length) return show(stored.lines);
+  setEval(stored?.score);
   if (analysing) return;
-  const turn = fen.split(' ')[1];
   explorer.analyse(fen, 22, ({ depth, lines }) => {
-    if (token !== renderDetail.token || !lines[0]) return;
-    show(whiteScore(lines[0], turn), lines[0].pv);
-    if (depth >= 8) ground.setAutoShapes(arrow(lines[0].pv[0]));
+    if (token === renderDetail.token && lines[0]) show(lines.filter(Boolean), depth);
   });
 }
 
@@ -213,7 +217,9 @@ function renderSummary() {
   const cards = el('div', undefined, { className: 'accuracy' });
   for (const [color, label] of [['w', 'White'], ['b', 'Black']]) {
     const card = el('div', undefined, { className: `card ${color}` });
-    card.append(el('small', `${label} accuracy`), el('b', accuracy[color]?.toFixed(1) ?? '–'));
+    const elo = state.result.elo[color];
+    card.append(el('small', `${label} accuracy`), el('b', accuracy[color]?.toFixed(1) ?? '–'),
+      el('span', elo ? `≈ ${elo} Elo` : 'Elo: game too short', { className: 'elo', title: 'Rough estimate from centipawn loss and your rating' }));
     cards.append(card);
   }
   box.append(cards);
@@ -272,9 +278,9 @@ function step(delta) {
   if (delta < 0 && state.variation.length) { state.variation.pop(); return render(); }
   go(state.ply + delta);
 }
-function onBoardMove(from, to) {
+function onBoardMove(from, to, promotion) {
   const chess = new Chess(currentFen());
-  const move = chess.move({ from, to, promotion: 'q' });
+  const move = chess.move({ from, to, promotion: typeof promotion === 'string' ? promotion : 'q' });
   const next = state.moves[state.ply];
   if (!state.variation.length && next && next.lan === move.lan) return go(state.ply + 1);
   state.variation.push(move);
@@ -306,8 +312,10 @@ async function analyseGame() {
 
   const depth = Number($('depth').value);
   const fens = [state.start, ...state.moves.map((m) => m.after)];
-  const cacheKey = `review:${depth}:${fens.length}:${hash(fens.join('|'))}`;
+  const kind = $('engine').value;
+  const cacheKey = `review:v2:${kind}:${depth}:${fens.length}:${hash(fens.join('|'))}`;
   analysing = true;
+  if (kind === 'full') status('Loading the full engine (99 MB)…');
   showTab('review');
   renderSummary();
   render();
@@ -317,8 +325,8 @@ async function analyseGame() {
     evals = new Array(fens.length);
     state.evals = evals;
     let next = 0, done = 0;
-    const size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1, fens.length));
-    pool = Array.from({ length: size }, () => new Engine());
+    const size = Math.max(1, Math.min(ENGINES[kind].workers, (navigator.hardwareConcurrency || 2) - 1, fens.length));
+    pool = Array.from({ length: size }, () => new Engine(kind));
     $('progress').hidden = false;
     await Promise.all(pool.map(async (engine) => {
       while (next < fens.length && run === state.run) {
@@ -342,7 +350,8 @@ async function analyseGame() {
   }
   analysing = false;
   state.evals = evals;
-  state.result = review(state.moves, evals, book);
+  const rating = (v) => Number(v) || null;
+  state.result = review(state.moves, evals, book, { w: rating(state.headers.WhiteElo), b: rating(state.headers.BlackElo) });
   $('progress').hidden = true;
   status('Analysis complete. Use ← → to step through the game.');
   renderSummary();
@@ -437,5 +446,12 @@ const saved = readCache('user');
 if (saved) { $('site').value = saved.site; $('user').value = saved.user; }
 fillModes();
 if (saved?.mode) $('mode').value = saved.mode;
+
+$('engine').onchange = () => {
+  writeCache('engine', $('engine').value);
+  explorer.quit();
+  explorer = new Engine($('engine').value);
+  renderDetail();
+};
 
 render();
