@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Revue de partie — analyse d'échecs illimitée</title>
+  <link rel="stylesheet" href="vendor/chessground/chessground.base.css">
+  <link rel="stylesheet" href="vendor/chessground/chessground.brown.css">
+  <link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header><h1>♞ Revue de partie</h1><span>Stockfish dans ton navigateur · illimité</span></header>
+  <main>
+    <section class="board-col">
+      <div class="player" id="top"></div>
+      <div class="board-row">
+        <div id="evalbar"><div id="evalfill"></div><span id="evaltext"></span></div>
+        <div class="board-wrap"><div id="board"></div><div id="badge" hidden></div></div>
+      </div>
+      <div class="player" id="bottom"></div>
+      <nav>
+        <button id="first" title="Début">⏮</button><button id="prev" title="Précédent (←)">◀</button>
+        <button id="next" title="Suivant (→)">▶</button><button id="last" title="Fin">⏭</button>
+        <button id="flip" title="Retourner (f)">⇅</button>
+      </nav>
+      <canvas id="graph" height="110"></canvas>
+    </section>
+
+    <aside>
+      <div id="import" class="panel">
+        <div class="row">
+          <select id="site"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select>
+          <input id="user" placeholder="Pseudo">
+          <button id="load">Charger</button>
+        </div>
+        <ul id="games"></ul>
+        <textarea id="pgn" rows="4" placeholder="…ou colle un PGN ici"></textarea>
+        <div class="row">
+          <input type="file" id="file" accept=".pgn">
+          <select id="depth" title="Profondeur d'analyse">
+            <option value="12">Rapide (12)</option><option value="16" selected>Normal (16)</option><option value="20">Profond (20)</option>
+          </select>
+          <button id="analyse" class="primary">Analyser</button>
+        </div>
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <p id="status" role="status"></p>
+      </div>
+      <div class="panel" id="summary" hidden></div>
+      <div class="panel" id="detail">Charge une partie, ou joue des coups directement sur l'échiquier.</div>
+      <div class="panel" id="moves"></div>
+    </aside>
+  </main>
+  <footer><span>Moteur : <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> · Échiquier : chessground · Règles : chess.js · Ouvertures : lichess-org/chess-openings · Licence GPL-3.0</span></footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
