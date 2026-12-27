@@ -1,28 +1,27 @@
-# Revue de partie
+# Game Review
 
-Analyse de parties d'échecs façon « Game Review », illimitée : Stockfish tourne
-dans le navigateur, il n'y a aucun serveur.
+Unlimited "Game Review"-style chess analysis. Stockfish runs in the browser; there is no server.
 
-## Lancer en local
-    python3 -m http.server 8000
-Puis ouvrir http://localhost:8000 (ouvrir `index.html` en double-clic ne marche pas).
+## Deploy
+100% static, no build step: GitHub Pages, Netlify, Cloudflare Pages or Vercel.
+Local run: `python3 -m http.server 8000`, then open http://localhost:8000.
 
-## Mettre en ligne
-Site 100 % statique : GitHub Pages, Netlify, Cloudflare Pages ou Vercel, sans build.
+## Features
+- Chess.com / Lichess import by username, filtered by game mode; PGN paste or file
+- Move classification, accuracy, evaluation graph, opening name
+- Clocks and time spent on each move (when the PGN contains clock data)
+- Variations: play a move on the board and the engine analyzes it live
+- Shortcuts: left/right (moves), up/down (start/end), f (flip)
 
-## Fonctions
-- Import Chess.com / Lichess par pseudo, PGN collé ou fichier `.pgn`
-- Classification des coups, précision, courbe d'évaluation, nom de l'ouverture
-- Variantes : joue un coup sur l'échiquier, le moteur analyse en direct
-- Raccourcis : ← → (coups), ↑ ↓ (début/fin), f (retourner)
+## Code
+- `js/review.js`: classification thresholds and accuracy
+- `js/clock.js`: clock parsing
+- `js/sources.js`: Chess.com and Lichess APIs
+- `js/engine.js`: Stockfish options
+- `js/app.js`: interface
 
-## Où modifier
-- `js/review.js` : seuils de classification et calcul de précision
-- `js/engine.js` : options Stockfish
-- `js/app.js` : interface
+## Limits
+Thresholds are our own, so ratings differ from Chess.com's. No Chess960 or variants.
+Manual promotion always picks a queen. Daily games show no time per move.
 
-## Limites
-Les seuils sont les nôtres : les notes diffèrent de celles de Chess.com.
-Pas de Chess960 ni de variantes. La promotion manuelle donne toujours une dame.
-
-Licence GPL-3.0 (Stockfish, chessground).
+GPL-3.0 (Stockfish, chessground).

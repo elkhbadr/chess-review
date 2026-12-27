@@ -1,4 +1,4 @@
-// Un worker Stockfish (UCI). Les recherches sont faites une par une.
+// One Stockfish worker (UCI). Searches run one at a time.
 export class Engine {
   constructor() {
     this.worker = new Worker('engine/stockfish-19-lite-single.js');
@@ -18,7 +18,7 @@ export class Engine {
       this.send(cmd);
     });
   }
-  // Renvoie { depth, lines: [{cp, mate, pv}] } du point de vue du camp au trait.
+  // Returns { depth, lines: [{cp, mate, pv}] } from the side to move.
   analyse(fen, depth, onInfo) {
     const run = async () => {
       await this.ready;

@@ -1,38 +1,38 @@
-// Classification des coups et précision. Fonctions pures (aucun accès au DOM).
+// Move classification and accuracy. Pure functions (no DOM access).
 import { Chess } from '../vendor/chess.js';
 
 export const CLASSES = {
-  brilliant:  { label: 'Brillant',    icon: '!!', color: '#1baca6' },
-  great:      { label: 'Très bon',    icon: '!',  color: '#5c8bb0' },
-  best:       { label: 'Meilleur',    icon: '★',  color: '#81b64c' },
+  brilliant:  { label: 'Brilliant',    icon: '!!', color: '#1baca6' },
+  great:      { label: 'Great',    icon: '!',  color: '#5c8bb0' },
+  best:       { label: 'Best',    icon: '★',  color: '#81b64c' },
   excellent:  { label: 'Excellent',   icon: '✓',  color: '#96bc4b' },
-  good:       { label: 'Bon',         icon: '·',  color: '#95b776' },
-  book:       { label: 'Théorie',     icon: '≡',  color: '#a88865' },
-  forced:     { label: 'Forcé',       icon: '→',  color: '#8b8987' },
-  inaccuracy: { label: 'Imprécision', icon: '?!', color: '#f7c631' },
-  miss:       { label: 'Occasion manquée', icon: '✕', color: '#ff7769' },
-  mistake:    { label: 'Erreur',      icon: '?',  color: '#ffa459' },
-  blunder:    { label: 'Gaffe',       icon: '??', color: '#fa412d' },
+  good:       { label: 'Good',         icon: '·',  color: '#95b776' },
+  book:       { label: 'Book',     icon: '≡',  color: '#a88865' },
+  forced:     { label: 'Forced',       icon: '→',  color: '#8b8987' },
+  inaccuracy: { label: 'Inaccuracy', icon: '?!', color: '#f7c631' },
+  miss:       { label: 'Miss', icon: '✕', color: '#ff7769' },
+  mistake:    { label: 'Mistake',      icon: '?',  color: '#ffa459' },
+  blunder:    { label: 'Blunder',       icon: '??', color: '#fa412d' },
 };
 
 const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 export const epd = (fen) => fen.split(' ').slice(0, 3).join(' ');
 
-// Score moteur (camp au trait) -> { cp, mate } du point de vue des Blancs.
+// Engine score (side to move) -> { cp, mate } from White's point of view.
 export function whiteScore(line, turn) {
   const s = turn === 'w' ? 1 : -1;
   if (line.mate !== undefined) return { mate: s * line.mate };
   return { cp: s * line.cp };
 }
 
-// Probabilité de gain des Blancs, en %.
+// White win probability, in %.
 export function winPct(score) {
   if (score.mate !== undefined) return score.mate > 0 ? 100 : 0;
   const cp = Math.max(-1500, Math.min(1500, score.cp));
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
 }
 
-// Évaluation d'une position terminée (mat ou nulle), sinon null.
+// Score of a finished position (mate or draw), otherwise null.
 export function terminalScore(fen) {
   const c = new Chess(fen);
   if (c.isCheckmate()) return { mate: c.turn() === 'w' ? -0.5 : 0.5 };
@@ -49,7 +49,7 @@ export function formatScore(score) {
   return (score.cp > 0 ? '+' : '') + (score.cp / 100).toFixed(2);
 }
 
-// Gain matériel net que le camp au trait peut obtenir en échangeant sur `square`.
+// Net material the side to move can win by exchanging on `square`.
 function exchange(chess, square) {
   const captures = chess.moves({ verbose: true }).filter((m) => m.to === square && m.captured);
   if (!captures.length) return 0;
@@ -61,7 +61,7 @@ function exchange(chess, square) {
   return Math.max(0, gain);
 }
 
-// Le coup laisse-t-il volontairement une pièce (pas un pion) en prise ?
+// Does the move leave a piece (not a pawn) en prise on purpose?
 export function isSacrifice(move) {
   if (move.promotion) return false;
   const after = new Chess(move.after);
@@ -71,9 +71,9 @@ export function isSacrifice(move) {
 }
 
 /**
- * moves  : history({verbose:true}) de chess.js
- * evals  : une entrée par position (moves.length + 1) : { score (Blancs), lines }
- * book   : dictionnaire EPD -> nom d'ouverture
+ * moves  : chess.js history({verbose:true})
+ * evals  : one entry per position (moves.length + 1): { score (White), lines }
+ * book   : EPD -> opening name
  */
 export function review(moves, evals, book) {
   let inBook = true;

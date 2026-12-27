@@ -2,14 +2,15 @@ import { Chessground } from '../vendor/chessground/chessground.js';
 import { Chess } from '../vendor/chess.js';
 import { Engine } from './engine.js';
 import { CLASSES, review, whiteScore, winPct, formatScore, terminalScore } from './review.js';
-import { chessCom, lichess } from './sources.js';
+import { chesscom, lichess, MODES } from './sources.js';
+import { moveTimes, parseTimeControl, formatClock, formatSpent } from './clock.js';
 
 const $ = (id) => document.getElementById(id);
 const START = new Chess().fen();
 
 const state = {
   start: START, moves: [], headers: {}, ply: 0,
-  evals: [], result: null,
+  evals: [], result: null, times: [],
   variation: [],          // coups joués à la main à partir de la position `ply`
   orientation: 'white', run: 0,
 };
@@ -25,7 +26,7 @@ let pool = [];
 
 const currentFen = () => state.variation.at(-1)?.after ?? (state.ply ? state.moves[state.ply - 1].after : state.start);
 
-// ---------- Affichage ----------
+// ---------- Rendering ----------
 function el(tag, text, attrs = {}) {
   const n = document.createElement(tag);
   if (text !== undefined) n.textContent = text;
@@ -81,13 +82,24 @@ function render() {
 
 function renderPlayers() {
   const h = state.headers;
-  const name = (c) => {
-    const [who, elo] = c === 'white' ? [h.White, h.WhiteElo] : [h.Black, h.BlackElo];
-    const label = who && who !== '?' ? who : c === 'white' ? 'Blancs' : 'Noirs';
-    return elo && elo !== '?' ? `${label} (${elo})` : label;
+  const fill = (box, color) => {
+    const c = color[0];
+    const [who, elo] = c === 'w' ? [h.White, h.WhiteElo] : [h.Black, h.BlackElo];
+    const name = who && who !== '?' ? who : c === 'w' ? 'White' : 'Black';
+    // Remaining clock of this player at the current ply.
+    let left = state.times.some((t) => t.left !== null) ? parseTimeControl(h.TimeControl)?.base ?? null : null;
+    for (let i = 0; i < state.ply; i++) if (state.moves[i].color === c) left = state.times[i].left;
+    const avatar = el('span', name[0].toUpperCase(), { className: `avatar ${color}` });
+    const label = el('span', name, { className: 'name' });
+    if (elo && elo !== '?') label.append(el('small', ` ${elo}`));
+    box.replaceChildren(avatar, label);
+    if (left !== null) {
+      const toMove = currentFen().split(' ')[1] === c;
+      box.append(el('span', formatClock(left), { className: `clock${toMove ? ' running' : ''}` }));
+    }
   };
-  $('top').textContent = name(state.orientation === 'white' ? 'black' : 'white');
-  $('bottom').textContent = name(state.orientation);
+  fill($('top'), state.orientation === 'white' ? 'black' : 'white');
+  fill($('bottom'), state.orientation);
 }
 
 function renderBadge() {
@@ -112,15 +124,20 @@ function renderDetail() {
   if (r) {
     const move = state.moves[state.ply - 1];
     const c = CLASSES[r.cls];
-    box.append(el('strong', `${c.icon} ${move.san} — ${c.label}`));
-    box.lastChild.style.color = c.color;
+    const head = el('div', undefined, { className: 'verdict' });
+    head.append(dot(c), el('strong', `${move.san} is ${c.label.toLowerCase()}`));
+    head.lastChild.style.color = c.color;
+    const spent = state.times[state.ply - 1]?.spent;
+    if (spent !== null && spent !== undefined) head.append(el('span', `⏱ ${formatSpent(spent)}`, { className: 'spent' }));
+    box.append(head);
     const bestUci = r.best;
     const playedUci = move.from + move.to + (move.promotion ?? '');
     if (bestUci && bestUci !== playedUci && !['book', 'forced'].includes(r.cls)) {
-      box.append(el('div', `Il fallait jouer : ${sanLine(move.before, state.evals[state.ply - 1].lines[0].pv)}`, { className: 'line' }));
+      box.append(el('div', `Best was: ${sanLine(move.before, state.evals[state.ply - 1].lines[0].pv)}`, { className: 'line' }));
       ground.setAutoShapes(arrow(bestUci, 'blue'));
     }
   }
+  if (!state.moves.length && !state.variation.length) box.append(el('div', 'Pick a game, or play moves on the board.'));
   const info = el('div', '', { className: 'line' });
   box.append(info);
 
@@ -129,8 +146,8 @@ function renderDetail() {
     info.textContent = `${formatScore(score)}  ${pv ? sanLine(fen, pv) : ''}`;
   };
   if (state.variation.length) {
-    const back = el('button', '↩ Revenir à la partie', { onclick: () => go(state.ply) });
-    box.prepend(el('div', `Variante : ${state.variation.map((m) => m.san).join(' ')}`), back);
+    const back = el('button', '↩ Back to game', { onclick: () => go(state.ply) });
+    box.prepend(el('div', `Variation: ${state.variation.map((m) => m.san).join(' ')}`), back);
   }
   explorer.stop();
   const token = (renderDetail.token = (renderDetail.token ?? 0) + 1);
@@ -150,25 +167,34 @@ function renderDetail() {
   });
 }
 
+function dot(c) {
+  const d = el('span', c.icon, { className: 'dot', title: c.label });
+  d.style.background = c.color;
+  return d;
+}
+
 function renderMoves() {
   const box = $('moves');
   box.replaceChildren();
   if (!state.moves.length) return;
+  const longest = Math.max(1, ...state.times.map((t) => t.spent ?? 0));
   let no = Number(state.start.split(' ')[5]);
   state.moves.forEach((m, i) => {
     if (m.color === 'w' || i === 0) {
       box.append(el('span', `${no}.`, { className: 'num' }));
       if (m.color === 'b') box.append(el('span'));
     }
-    const b = el('button', undefined, { onclick: () => go(i + 1) });
+    const b = el('button', undefined, { onclick: () => go(i + 1), className: 'move' });
     const cls = state.result && CLASSES[state.result.moves[i].cls];
-    if (cls) {
-      const tag = el('span', cls.icon, { className: 'tag', title: cls.label });
-      tag.style.color = cls.color;
-      b.append(tag, ' ');
+    if (cls) b.append(dot(cls));
+    b.append(el('span', m.san, { className: 'san' }));
+    const spent = state.times[i]?.spent;
+    if (spent !== null && spent !== undefined) {
+      const time = el('span', formatSpent(spent), { className: 'time' });
+      time.style.setProperty('--w', `${(spent / longest) * 100}%`);
+      b.append(time);
     }
-    b.append(m.san);
-    if (state.ply === i + 1) b.className = 'active';
+    if (state.ply === i + 1) b.classList.add('active');
     box.append(b);
     if (m.color === 'b') no++;
   });
@@ -182,22 +208,35 @@ function renderSummary() {
   box.replaceChildren();
   if (!state.result) return;
   const { accuracy, moves, opening } = state.result;
+  if (opening) box.append(el('div', opening, { className: 'opening' }));
+
+  const cards = el('div', undefined, { className: 'accuracy' });
+  for (const [color, label] of [['w', 'White'], ['b', 'Black']]) {
+    const card = el('div', undefined, { className: `card ${color}` });
+    card.append(el('small', `${label} accuracy`), el('b', accuracy[color]?.toFixed(1) ?? '–'));
+    cards.append(card);
+  }
+  box.append(cards);
+
   const table = el('table');
-  const row = (cells, color) => {
+  const row = (white, middle, black) => {
     const tr = el('tr');
-    cells.forEach((c) => tr.append(el('td', String(c))));
-    if (color) tr.firstChild.style.color = color;
+    const cell = el('td');
+    cell.append(...[middle].flat());
+    tr.append(el('td', String(white)), cell, el('td', String(black)));
     table.append(tr);
-    return tr;
   };
-  row(['', 'Blancs', 'Noirs']);
-  const acc = row(['Précision', accuracy.w?.toFixed(1) ?? '–', accuracy.b?.toFixed(1) ?? '–']);
-  acc.className = 'acc';
   for (const [key, c] of Object.entries(CLASSES)) {
     const n = (color) => moves.filter((m) => m.color === color && m.cls === key).length;
-    if (n('w') + n('b')) row([`${c.icon}  ${c.label}`, n('w'), n('b')], c.color);
+    if (n('w') + n('b')) row(n('w'), [dot(c), ` ${c.label}`], n('b'));
   }
-  if (opening) box.append(el('div', opening, { className: 'line' }));
+  const spentBy = (color) => state.times.filter((t, i) => state.moves[i].color === color && t.spent !== null).map((t) => t.spent);
+  const [w, b] = [spentBy('w'), spentBy('b')];
+  if (w.length && b.length) {
+    const avg = (a) => formatSpent(a.reduce((s, x) => s + x, 0) / a.length);
+    row(avg(w), 'Average time per move', avg(b));
+    row(formatSpent(Math.max(...w)), 'Longest think', formatSpent(Math.max(...b)));
+  }
   box.append(table);
 }
 
@@ -242,32 +281,34 @@ function onBoardMove(from, to) {
   render();
 }
 
-// ---------- Analyse ----------
+// ---------- Analysis ----------
 let analysing = false;
 
 function loadGame(pgn) {
   const chess = new Chess();
   chess.loadPgn(pgn);
   const moves = chess.history({ verbose: true });
-  if (!moves.length) throw new Error('Aucun coup trouvé dans ce PGN.');
+  if (!moves.length) throw new Error('No moves found in this PGN.');
   const headers = chess.getHeaders();
   if (/960|fischer|crazyhouse|atomic|horde|antichess|racing|three|king of/i.test(headers.Variant ?? ''))
-    throw new Error('Variante non prise en charge (échecs classiques uniquement).');
-  Object.assign(state, { start: moves[0].before, moves, headers, ply: 0, evals: [], result: null, variation: [] });
+    throw new Error('Unsupported variant (standard chess only).');
+  const times = moveTimes(moves, chess.getComments(), headers.TimeControl);
+  Object.assign(state, { start: moves[0].before, moves, headers, times, ply: 0, evals: [], result: null, variation: [] });
 }
 
 async function analyseGame() {
   const text = $('pgn').value.trim();
-  if (!text) return status('Colle un PGN ou choisis une partie.');
+  if (!text) return status('Paste a PGN or pick a game.');
   const run = ++state.run;
   pool.forEach((e) => e.quit());
   pool = [];
-  try { loadGame(text); } catch (e) { return status(`PGN illisible : ${e.message}`); }
+  try { loadGame(text); } catch (e) { return status(`Could not read PGN: ${e.message}`); }
 
   const depth = Number($('depth').value);
   const fens = [state.start, ...state.moves.map((m) => m.after)];
   const cacheKey = `review:${depth}:${fens.length}:${hash(fens.join('|'))}`;
   analysing = true;
+  showTab('review');
   renderSummary();
   render();
 
@@ -290,7 +331,7 @@ async function analyseGame() {
           evals[i] = { score: whiteScore(lines[0], fens[i].split(' ')[1]), lines: lines.map((l) => ({ ...l, pv: l.pv.slice(0, 10) })) };
         }
         $('progress').value = ++done / fens.length;
-        status(`Analyse : ${done} / ${fens.length} positions`);
+        status(`Analyzing: ${done} / ${fens.length} positions`);
         drawGraph();
       }
     }));
@@ -303,7 +344,7 @@ async function analyseGame() {
   state.evals = evals;
   state.result = review(state.moves, evals, book);
   $('progress').hidden = true;
-  status('Analyse terminée. Utilise ← → pour parcourir la partie.');
+  status('Analysis complete. Use ← → to step through the game.');
   renderSummary();
   go(0);
 }
@@ -316,7 +357,7 @@ function writeCache(k, v) {
   catch { try { Object.keys(localStorage).filter((x) => x.startsWith('review:')).forEach((x) => localStorage.removeItem(x)); } catch {} }
 }
 
-// ---------- Contrôles ----------
+// ---------- Controls ----------
 $('analyse').onclick = analyseGame;
 $('first').onclick = () => go(0);
 $('prev').onclick = () => step(-1);
@@ -342,34 +383,59 @@ const tag = (pgn, name) => new RegExp(`\\[${name} "([^"]*)"`).exec(pgn)?.[1] ?? 
 function showGames(games, me) {
   $('games').replaceChildren(...games.map((g) => {
     const li = el('li');
-    const label = `${tag(g.pgn, 'White')} – ${tag(g.pgn, 'Black')}  ${tag(g.pgn, 'Result')}` +
-      (g.date ? ` · ${g.type} · ${g.date.toLocaleDateString('fr-FR')}` : '');
-    li.append(el('button', label, { onclick: () => {
+    const white = tag(g.pgn, 'White'), black = tag(g.pgn, 'Black'), result = tag(g.pgn, 'Result');
+    const mine = me && (black.toLowerCase() === me.toLowerCase() ? 'black' : 'white');
+    const outcome = !mine || result === '*' ? '' : result === '1/2-1/2' ? 'draw'
+      : (result === '1-0') === (mine === 'white') ? 'win' : 'loss';
+    const button = el('button', undefined, { className: `game ${outcome}`, onclick: () => {
       $('pgn').value = g.pgn;
-      state.orientation = me && tag(g.pgn, 'Black').toLowerCase() === me.toLowerCase() ? 'black' : 'white';
+      state.orientation = mine || 'white';
       analyseGame();
-    } }));
+    } });
+    const meta = [g.mode, tag(g.pgn, 'TimeControl'), g.date?.toLocaleDateString('en-GB')].filter((x) => x && x !== '?');
+    button.append(el('span', `${white} – ${black}`), el('b', result), el('small', meta.join(' · ')));
+    li.append(button);
     return li;
   }));
   if (games.length === 1) $('pgn').value = games[0].pgn;
-  status(`${games.length} partie(s) : clique sur une pour l'analyser.`);
+  status(`${games.length} game(s): click one to analyze it.`);
 }
 
 async function loadUser() {
   const user = $('user').value.trim();
   if (!user) return;
-  const site = $('site').value;
-  status('Chargement…');
+  const site = $('site').value, mode = $('mode').value;
+  status('Loading…');
+  $('games').replaceChildren();
   try {
-    const games = await (site === 'chesscom' ? chessCom : lichess)(user);
-    if (!games.length) return status('Aucune partie trouvée.');
+    const games = await (site === 'chesscom' ? chesscom : lichess)(user, mode, Number($('count').value));
+    if (!games.length) return status('No games found for this mode.');
     showGames(games, user);
-    writeCache('user', { site, user });
+    writeCache('user', { site, user, mode });
   } catch (e) { status(e.message); }
 }
+
+function fillModes() {
+  const options = [['', 'All modes'], ...MODES[$('site').value].map((m) => [m, m[0].toUpperCase() + m.slice(1)])];
+  $('mode').replaceChildren(...options.map(([value, text]) => el('option', text, { value })));
+}
+
+function showTab(name) {
+  for (const t of ['games', 'review']) {
+    $(`view-${t}`).hidden = t !== name;
+    $(`tab-${t}`).setAttribute('aria-selected', t === name);
+  }
+}
+
 $('load').onclick = loadUser;
 $('user').onkeydown = (e) => { if (e.key === 'Enter') loadUser(); };
+$('site').onchange = fillModes;
+$('mode').onchange = () => { if ($('user').value.trim()) loadUser(); };
+$('tab-games').onclick = () => showTab('games');
+$('tab-review').onclick = () => showTab('review');
 const saved = readCache('user');
 if (saved) { $('site').value = saved.site; $('user').value = saved.user; }
+fillModes();
+if (saved?.mode) $('mode').value = saved.mode;
 
 render();
